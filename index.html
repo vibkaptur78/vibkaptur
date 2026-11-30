@@ -153,7 +153,7 @@
   /* ---------- Status pills ---------- */
   .dot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:6px}
   .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:20px;font-weight:700;font-size:11.5px;color:#fff}
-  .s-bueno{background:var(--g-bueno)} .s-seg{background:var(--g-seg);color:#33430c} .s-alerta{background:var(--g-alerta);color:#4a3400} .s-peligro{background:var(--g-peligro)} .s-mant{background:var(--g-mant)}
+  .s-bueno{background:var(--g-bueno)} .s-seg{background:var(--g-seg);color:#33430c} .s-alerta{background:var(--g-alerta);color:#4a3400} .s-peligro{background:var(--g-peligro)} .s-mant{background:var(--g-mant)} .s-vig{background:#f2cf1f;color:#4a3d00}
   .d-bueno{background:var(--g-bueno)} .d-seg{background:var(--g-seg)} .d-alerta{background:var(--g-alerta)} .d-peligro{background:var(--g-peligro)} .d-mant{background:var(--g-mant)}
 
   /* ---------- Machine detail ---------- */
@@ -676,7 +676,8 @@ function plantTechs(plant){
 function findPlant(cid,pid){const c=DATA.clients.find(x=>x.id===cid);return c&&c.plants.find(p=>p.id===pid);}
 function findMachine(cid,pid,mid){const p=findPlant(cid,pid);if(!p)return null;for(const a of p.areas){const m=a.machines.find(x=>x.id===mid);if(m)return {...m,area:a.name};}return null;}
 const NG_LABEL={bueno:'Sin anomalías',seg:'Vigilancia',alerta:'Vigilancia',peligro:'Alerta'};
-function pill(s,m){return `<span class="pill ${STATES[s].pill}">${(m&&m.ng&&NG_LABEL[s])||STATES[s].label}</span>`;}
+function pillCls(m){return (m&&m.ng&&(m.state==='alerta'||m.state==='seg'))?'s-vig':STATES[m.state].pill;}
+function pill(s,m){return `<span class="pill ${(m&&m.ng&&(s==='alerta'||s==='seg'))?'s-vig':STATES[s].pill}">${(m&&m.ng&&NG_LABEL[s])||STATES[s].label}</span>`;}
 function go(v){if(v){if(v.cid)curClient=v.cid;else if(v.gid)curClient=v.gid; if(v.name==='upload'){ uploadCid=v.cid||''; uploadPid=v.pid||''; }}view=v;render();window.scrollTo(0,0);}
 
 /* ============================================================= LOGIN */
@@ -1381,7 +1382,7 @@ function dashBlockEl(title,sub,B,ms,cid,pid){
   const causes=B.byfen.map(x=>`<div style="margin-bottom:9px"><div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:3px"><span>${x.c}</span><b>${x.n}</b></div><div style="background:#eef3f8;border-radius:6px;height:12px"><div style="width:${x.n/cmax*100}%;height:12px;border-radius:6px;background:${x.col}"></div></div></div>`).join("")||'<span style="color:var(--muted);font-size:12px">—</span>';
   const byArea={};ms.forEach(m=>{const a=famOf(m,title.indexOf('Vibraciones')>=0?'vib':'termo');(byArea[a]=byArea[a]||[]).push(m);});
   let matrix=`<table><thead><tr><th>Área</th><th>Pulsa una para su análisis detallado</th></tr></thead><tbody>`;
-  Object.keys(byArea).forEach(a=>{let cells=byArea[a].map(m=>`<span class="pill ${STATES[m.state].pill}" style="margin:2px 4px 2px 0;font-size:10.5px;cursor:pointer${m.nomedido?';opacity:.65':''}" onclick="go({name:'machine',cid:'${cid}',pid:'${pid}',mid:'${m.id}'})">${m.name} (${m.nomedido?'no medido':(m.grade||'-')}) →</span>`).join("");matrix+=`<tr><td style="font-weight:600;white-space:nowrap">${a}</td><td>${cells}</td></tr>`;});
+  Object.keys(byArea).forEach(a=>{let cells=byArea[a].map(m=>`<span class="pill ${pillCls(m)}" style="margin:2px 4px 2px 0;font-size:10.5px;cursor:pointer${m.nomedido?';opacity:.65':''}" onclick="go({name:'machine',cid:'${cid}',pid:'${pid}',mid:'${m.id}'})">${m.name} (${m.nomedido?'no medido':(m.grade||'-')}) →</span>`).join("");matrix+=`<tr><td style="font-weight:600;white-space:nowrap">${a}</td><td>${cells}</td></tr>`;});
   matrix+=`</tbody></table>`;
   const actions=B.acc.slice(0,12).map(m=>`<div onclick="go({name:'machine',cid:'${cid}',pid:'${pid}',mid:'${m.id}'})" style="display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:none">${pill(m.state,m)}</div><div style="flex:1"><b style="font-size:13px">${m.name}</b><div style="font-size:12.5px;color:#3b4a58">${m.recomendacion}${m.ng?'':(' · grado '+m.grade+'/10')}</div></div><span style="align-self:center;background:var(--navy);color:#fff;font-size:11px;font-weight:600;padding:6px 11px;border-radius:7px;white-space:nowrap">Ver análisis detallado →</span></div>`).join("")||'<div style="color:var(--muted)">Sin acciones.</div>';
   const rank=B.watch.slice(0,5).map((a,i)=>`<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)"><b style="color:var(--muted);width:18px">${i+1}</b><div style="flex:1"><b style="font-size:13px">${a.area}</b></div>${pill(a.state)}</div>`).join("")||'<div style="color:var(--muted)">—</div>';
@@ -1464,7 +1465,7 @@ function developNote(raw, rec){
 }
 /* Máquinas de plantas cuyo informe es un Word sin grados: tres estados deducidos del diagnóstico */
 function renderMachineNg(c,p,m){
-  const col={verde:'var(--g-bueno)',naranja:'var(--g-alerta)',rojo:'var(--g-peligro)'}, lab={verde:'Sin anomalías',naranja:'Vigilancia',rojo:'Alerta'};
+  const col={verde:'var(--g-bueno)',naranja:'#f2cf1f',rojo:'var(--g-peligro)'}, lab={verde:'Sin anomalías',naranja:'Vigilancia',rojo:'Alerta'};
   const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const hist=(m.hist||[]).slice().reverse();
   let out=`<main>
@@ -2032,7 +2033,7 @@ function renderDash(){
   const cmax=Math.max(...CAUSES.map(x=>x.n));
   let causes=CAUSES.map(x=>`<div style="margin-bottom:9px"><div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:3px"><span>${x.c}</span><b>${x.n}</b></div><div style="background:#eef3f8;border-radius:6px;height:12px"><div style="width:${x.n/cmax*100}%;height:12px;border-radius:6px;background:${x.col}"></div></div></div>`).join("");
   let matrix=`<table><thead><tr><th>Área</th><th>Máquinas · pulsa una para su análisis detallado</th></tr></thead><tbody>`;
-  p.areas.forEach(a=>{let cells=a.machines.map(m=>`<span class="pill ${STATES[m.state].pill}" style="margin:2px 4px 2px 0;font-size:10.5px;cursor:pointer${m.nomedido?';opacity:.65':''}" onclick="go({name:'machine',cid:'${view.cid||'elis'}',pid:'elis',mid:'${m.id}'})">${m.name} (${m.nomedido?'no medido':m.grade}) →</span>`).join("");matrix+=`<tr><td style="font-weight:600;white-space:nowrap">${a.name}</td><td>${cells}</td></tr>`;});
+  p.areas.forEach(a=>{let cells=a.machines.map(m=>`<span class="pill ${pillCls(m)}" style="margin:2px 4px 2px 0;font-size:10.5px;cursor:pointer${m.nomedido?';opacity:.65':''}" onclick="go({name:'machine',cid:'${view.cid||'elis'}',pid:'elis',mid:'${m.id}'})">${m.name} (${m.nomedido?'no medido':m.grade}) →</span>`).join("");matrix+=`<tr><td style="font-weight:600;white-space:nowrap">${a.name}</td><td>${cells}</td></tr>`;});
   matrix+=`</tbody></table>`;
   const areaOfM=m=>{let an='';p.areas.forEach(ar=>{if(ar.machines.indexOf(m)>=0)an=ar.name;});return an;};
   const needing=ms.filter(m=>(m.grade||0)>=3).sort((x,y)=>(y.grade||0)-(x.grade||0));
