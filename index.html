@@ -514,6 +514,100 @@ function upDestMsg(cid,d){
   if(d&&d.pdf_otro) m+='\n\nEl PDF nombra a: '+d.pdf_otro+'.';
   return m;
 }
+/* Plantas cuyo informe es un Word sin fichas (tres estados): subir, revisar y publicar */
+function wordPlant(cid){ var c=DATA.clients.find(function(x){return x.id===cid;}); if(!c) return null; var p=(c.plants||[]).find(function(x){return x.id===uploadPid;}); return (p&&p.fmt==='word')?p:null; }
+function wordCardHtml(cid){
+  var p=wordPlant(cid); if(!p) return '';
+  setTimeout(function(){ wordEstado(cid); },0);
+  var inp='display:block;width:100%;box-sizing:border-box;margin:6px 0 8px;font-size:13px';
+  return '<div class="card pad" style="margin-bottom:14px;border-left:5px solid #f2cf1f">'
+   +'<b style="font-size:14px">Informe en Word de '+p.name+'</b>'
+   +'<p style="color:var(--muted);font-size:12.5px;margin:4px 0 10px;line-height:1.6">Esta planta no lleva fichas: el informe se sube en <b>Word</b> (uno por familia de máquinas: soplantes, ventiladores, grupos…). La plataforma lee el índice y las conclusiones, deduce el estado de cada máquina (sin anomalías, vigilancia o alerta) y revisa el documento. <b>No uses aquí los botones de fichas de más abajo.</b></p>'
+   +'<div id="wEstado" style="font-size:12.5px;color:var(--muted);margin-bottom:10px">Comprobando lo que hay subido…</div>'
+   +'<div class="two-col"><div><label style="font-size:12.5px;font-weight:600">1 · Los Word de la visita (.doc o .docx) — selecciona todos a la vez</label>'
+   +'<input type="file" id="wWordFiles" accept=".doc,.docx" multiple style="'+inp+'">'
+   +'<button class="btn" style="width:100%" onclick="doWordUp(\''+cid+'\')">📄 Subir los Word y revisar</button>'
+   +'<div id="wSt1" style="font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.5"></div></div>'
+   +'<div><label style="font-size:12.5px;font-weight:600">2 · Los PDF que descargará el cliente — cuando la revisión salga limpia</label>'
+   +'<input type="file" id="wPdfFiles" accept="application/pdf,.pdf" multiple style="'+inp+'">'
+   +'<button class="btn" style="width:100%" onclick="doWordPdf(\''+cid+'\')">⬆ Subir los PDF</button>'
+   +'<div id="wSt2" style="font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.5"></div>'
+   +'<button class="btn green" style="width:100%;margin-top:10px" onclick="doWordPub(\''+cid+'\',false)">✔ Publicar el informe de '+p.name+' →</button>'
+   +'<button class="btn ghost sm" style="width:100%;margin-top:6px" onclick="doWordPub(\''+cid+'\',true)">Publicar igualmente (con avisos pendientes)</button>'
+   +'<button class="btn ghost sm" style="width:100%;margin-top:6px" onclick="doWordClear(\''+cid+'\')">Vaciar lo subido y empezar de nuevo</button></div></div></div>';
+}
+function wordBlock(){ var e=document.getElementById('wordBlk'); if(e) e.innerHTML=wordCardHtml(uploadCid); }
+function wE(x){ return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function wordCall(cid,body){ return fetch('/api/word.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({t:session.dlToken,c:cid,p:uploadPid},body||{}))}).then(function(r){return r.json();}); }
+var WORD_ERR={noperm:'Tu usuario no tiene permiso.',noup:'Tu usuario no tiene permiso para subir.',planta:'Elige la planta.',noword:'Sube primero los Word.',sinrevisar:'Falta pasar la revisión: vuelve a subir los Word.',nopdf:'Falta subir los PDF que descargará el cliente.',fallos:'La revisión tiene puntos pendientes. Corrige el Word y vuelve a subirlo, o usa «Publicar igualmente».',ext:'Tipo de archivo no válido.',grande:'El archivo es demasiado grande (máx. 60 MB).',convertir:'El servidor no ha podido leer ese Word.',noinforme:'Ese archivo no parece un informe de vibraciones: no encuentro apartados de máquina.',sinfecha:'No encuentro la fecha de medida en la portada.',token:'Sesión caducada: sal y vuelve a entrar.',exp:'Sesión caducada: sal y vuelve a entrar.'};
+function wordEstado(cid){
+  var e=document.getElementById('wEstado'); if(!e) return;
+  wordCall(cid,{a:'estado'}).then(function(j){
+    if(!(j&&j.ok)){ e.innerHTML='No se ha podido leer el estado ('+wE(WORD_ERR[(j&&j.e)]||(j&&j.e)||'error')+').'; return; }
+    var h=[]; if(j.words.length) h.push('<b>Word subidos ('+j.words.length+'):</b> '+j.words.map(wE).join(', ')+'.'); else h.push('No hay ningún Word subido.');
+    if(j.pdfs.length) h.push('<b>PDF subidos ('+j.pdfs.length+'):</b> '+j.pdfs.map(wE).join(', ')+'.');
+    if(j.revision) h.push(j.revision.n>0?('Última revisión: <b>'+j.revision.n+' punto(s) a revisar</b>.'):'Última revisión: <b style="color:var(--green)">correcta</b>.');
+    if(j.publicado&&j.publicado.periodo) h.push('Último informe publicado: <b>'+periodLabel(j.publicado.periodo)+'</b>.');
+    e.innerHTML=h.join(' ');
+  }).catch(function(){ e.innerHTML='No se ha podido leer el estado.'; });
+}
+function wordSubir(cid,files,kind,msg,done){
+  var i=0, ok=[], bad=[];
+  (function next(){
+    if(i>=files.length){ done(ok,bad); return; }
+    var f=files[i++]; msg('Subiendo <b>'+wE(f.name)+'</b> ('+i+' de '+files.length+')…'+(kind==='word'?' El servidor lo lee al recibirlo; puede tardar unos segundos.':''));
+    var fd=new FormData(); fd.append('t',session.dlToken); fd.append('c',cid); fd.append('p',uploadPid); fd.append('k',kind); fd.append('file',f);
+    fetch('/api/word.php',{method:'POST',body:fd}).then(function(r){return r.json();}).then(function(j){ if(j&&j.ok) ok.push(f.name+(kind==='word'?(' ('+(j.familia||'?')+', '+j.maquinas+' máquinas)'):'')); else bad.push(f.name+': '+(WORD_ERR[(j&&j.e)]||(j&&j.e)||'error')); next(); })
+     .catch(function(){ bad.push(f.name+': error de conexión'); next(); });
+  })();
+}
+function doWordUp(cid){
+  var st=document.getElementById('wSt1'); function msg(t){ if(st)st.innerHTML=t; }
+  var inp=document.getElementById('wWordFiles'); if(!inp||!inp.files||!inp.files.length){ msg('Elige primero los Word de la visita.'); return; }
+  var fs=[].slice.call(inp.files); if(fs.some(function(f){return !/\.docx?$/i.test(f.name)||f.size>60*1024*1024;})){ msg('Solo se admiten archivos <b>.doc</b> o <b>.docx</b> de hasta 60 MB.'); return; }
+  wordSubir(cid,fs,'word',msg,function(ok,bad){
+    var h=(ok.length?('✅ Recibidos: '+ok.map(wE).join('; ')+'.'):'')+(bad.length?(' <span style="color:#b45309">⚠ No se han podido subir: '+bad.map(wE).join('; ')+'</span>'):'');
+    msg(h+(ok.length?' Revisando…':'')); wordEstado(cid); if(ok.length) doWordRev(cid,h);
+  });
+}
+function doWordRev(cid,pre){
+  var st=document.getElementById('wSt1'); function msg(t){ if(st)st.innerHTML=t; }
+  wordCall(cid,{a:'revisar'}).then(function(j){
+    if(!(j&&j.ok)){ msg((pre||'')+' No se pudo revisar ('+wE(WORD_ERR[(j&&j.e)]||(j&&j.e)||'error')+').'); return; }
+    var M=j.meta||{};
+    var h='<b>'+(j.n>0?('Revisión hecha: '+j.n+' punto(s) a revisar.'):'✔ Revisión correcta. Ya puedes subir los PDF y publicar.')+'</b> '+wE(M.maquinas||0)+' máquinas · fecha de medida '+wE(M.fecha||'—')+' · '+wE(M.verde||0)+' sin anomalías, '+wE(M.naranja||0)+' en vigilancia, '+wE(M.rojo||0)+' en alerta.';
+    if(j.n>0) h+='<ol style="margin:8px 0 0;padding-left:18px">'+j.fallos.map(function(x){return '<li style="margin-bottom:6px"><b>'+wE(x.cuadro)+'</b>'+(x.doc&&x.doc!=='Todos'?(' <span style="color:var(--muted)">('+wE(x.doc)+')</span>'):'')+': '+wE(x.problema)+' <span style="color:#0d6b3a">→ '+wE(x.sugerencia)+'</span></li>';}).join('')+'</ol>';
+    if(j.info&&j.info.length) h+='<div style="margin-top:8px;color:var(--muted)">Para tu información: '+j.info.map(wE).join(' ')+'</div>';
+    msg(h); wordEstado(cid);
+    if(j.html){ var dest=[session.email,'pedro.ortega@ingenorsistemas.com'].filter(function(e,i,a){return e&&a.indexOf(e)===i;});
+      sendAviso({type:'client',to:dest,subject:j.subject||'VIBKAPTUR - Revisión de informe en Word',html:j.html}).then(function(res){ toast((j.n>0?('Revisión: '+j.n+' punto(s).'):'✔ Revisión correcta.')+((res&&res.ok)?(' Aviso enviado a '+dest.join(' y ')+'.'):' ⚠ El aviso por correo no se pudo enviar.')); }); }
+  }).catch(function(){ msg((pre||'')+' Hubo un error de conexión al revisar.'); });
+}
+function doWordPdf(cid){
+  var st=document.getElementById('wSt2'); function msg(t){ if(st)st.innerHTML=t; }
+  var inp=document.getElementById('wPdfFiles'); if(!inp||!inp.files||!inp.files.length){ msg('Elige primero los PDF.'); return; }
+  var fs=[].slice.call(inp.files); if(fs.some(function(f){return !/\.pdf$/i.test(f.name)||f.size>60*1024*1024;})){ msg('Solo se admiten archivos <b>PDF</b> de hasta 60 MB.'); return; }
+  wordSubir(cid,fs,'pdf',msg,function(ok,bad){ msg((ok.length?('✅ PDF recibidos: '+ok.map(wE).join('; ')+'. Quedan retenidos hasta que publiques.'):'')+(bad.length?(' <span style="color:#b45309">⚠ No se han podido subir: '+bad.map(wE).join('; ')+'</span>'):'')); wordEstado(cid); });
+}
+function doWordPub(cid,force){
+  var st=document.getElementById('wSt2'); function msg(t){ if(st)st.innerHTML=t; }
+  var p=wordPlant(cid); if(!p) return;
+  if(!confirm((force?'Vas a publicar AUNQUE la revisión tiene puntos pendientes.\n\n':'')+'Se publicará el informe de '+p.name+': se actualizan los estados de sus máquinas y el PDF que descarga el cliente.\n\nEl resumen por correo al cliente todavía no se envía en este tipo de informe.\n\n¿Continuar?')) return;
+  msg('Publicando…');
+  wordCall(cid,{a:'publicar',force:!!force}).then(function(j){
+    if(!(j&&j.ok)){ msg('<span style="color:#b45309">No se pudo publicar: '+wE(WORD_ERR[(j&&j.e)]||(j&&j.e)||'error')+'</span>'); return; }
+    var txt='✅ Publicado '+periodLabel(j.periodo)+': '+j.maquinas+' máquinas ('+j.verde+' sin anomalías, '+j.naranja+' en vigilancia, '+j.rojo+' en alerta).'+(j.nuevas&&j.nuevas.length?(' Nuevas: '+j.nuevas.join(', ')+'.'):'')+(j.no_medidas&&j.no_medidas.length?(' No medidas: '+j.no_medidas.join(', ')+'.'):'')+(j.pdf?'':' ⚠ No se ha guardado ningún PDF.');
+    var dest=[session.email,'pedro.ortega@ingenorsistemas.com'].filter(function(e,i,a){return e&&a.indexOf(e)===i;});
+    sendAviso({type:'client',to:dest,subject:'VIBKAPTUR - Informe publicado: '+p.name,html:'<div style="font-family:Arial,sans-serif;max-width:620px"><div style="background:#0d2d46;color:#fff;padding:12px 16px;font-weight:bold">INGENOR · VIBKAPTUR — Informe publicado</div><div style="padding:16px 18px;color:#333;font-size:13.5px;line-height:1.55"><p>Hola,</p><p>El informe en Word de <b>'+wE(p.name)+'</b> ha sido publicado en la plataforma por '+wE(session.email||'un técnico')+(j.forzado?' <b>con puntos de la revisión pendientes</b>':'')+'.</p><p>'+wE(txt)+'</p><p>El resumen al cliente no se ha enviado: en este tipo de informe todavía se envía a mano.</p><p style="color:#8a98a6;font-size:12px">— VIBKAPTUR · aviso automático</p></div></div>'});
+    delete REP_AV[cid];
+    var fin=function(){ render(); setTimeout(function(){ var s2=document.getElementById('wSt2'); if(s2) s2.innerHTML=wE(txt); },50); };
+    loadClientData(session.dlToken).then(fin).catch(fin);
+  }).catch(function(){ msg('Error de conexión al publicar.'); });
+}
+function doWordClear(cid){
+  if(!confirm('Se borrarán del servidor los Word y los PDF subidos de esta planta que aún no están publicados.\n\nLo ya publicado no se toca. ¿Continuar?')) return;
+  wordCall(cid,{a:'vaciar'}).then(function(){ var a=document.getElementById('wSt1'),b=document.getElementById('wSt2'); if(a)a.innerHTML=''; if(b)b.innerHTML=''; wordEstado(cid); });
+}
 function upPlantId(){var e=document.getElementById('upPlanta');if(!e||e.options.length<2||e.selectedIndex<0)return '';return e.value||'';}
 function upPlantName(){var e=document.getElementById('upPlanta');if(!e||e.options.length<2||e.selectedIndex<0)return '';return (e.options[e.selectedIndex].text||'').trim();}
 function buildClientSummaryEmail(cid,pl,dlUrl,statsUrl,kind){
@@ -1576,6 +1670,7 @@ function renderUpload(){
     <p class="sub">El técnico sube <b>de una vez todo el informe</b> (todas las fichas + el PDF) y la plataforma lo <b>analiza solo</b>: detecta las máquinas, su severidad y el diagnóstico, y actualiza la planta.</p>
     ${adminBanner("Los técnicos entran con su usuario y solo pueden subir informes (no descargan). Los clientes nunca ven esta pantalla.")}
     <div class="card pad" style="margin-bottom:14px;border-left:5px solid var(--navy);display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:space-between"><div id="upDest" style="font-size:13.5px">${_dest}</div><button class="btn ghost sm" onclick="setUploadCid('')">Cambiar de cliente</button></div>
+    <div id="wordBlk">${wordCardHtml(cid)}</div>
     <div class="two-col">
       <div class="card pad">
         <b style="font-size:14px">1 · Sube el informe completo</b>
@@ -1607,7 +1702,7 @@ function renderUpload(){
       <div class="card pad">
         <b style="font-size:14px">2 · Destino y análisis automático</b>
         <div class="field" style="margin-top:12px"><label>Cliente</label><div style="padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:#f6f8fb;font-weight:700">🔒 ${cl.name}</div><div style="font-size:11px;color:var(--muted);margin-top:4px">Fijado para evitar errores. Para subir a otro cliente usa «Cambiar de cliente».</div></div>
-        <div class="field"><label>Planta${cl&&cl.plants.length>1?' — las fichas y el PDF se guardan y revisan por planta':''}</label><select id="upPlanta" onchange="uploadPid=this.value;upBanner()">${plantOpts}</select></div>
+        <div class="field"><label>Planta${cl&&cl.plants.length>1?' — las fichas y el PDF se guardan y revisan por planta':''}</label><select id="upPlanta" onchange="uploadPid=this.value;upBanner();wordBlock()">${plantOpts}</select></div>
         <div class="field"><label>Técnica</label><select><option>Se detecta de las fichas (vibraciones / termografía)</option></select></div>
         <div style="background:#f6fafc;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:12px;color:#2c4a63;line-height:1.6;margin:4px 0 12px">
           <b>La plataforma hará sola:</b><br>• Crear/actualizar cada máquina con su estado y grado<br>• Guardar la medida en el histórico y mostrar las <b>5 últimas</b> en las gráficas<br>• Pintar fenómenos, RMS, imágenes térmicas y diagnóstico<br>• Recalcular estadísticas, análisis y alarmas</div>
@@ -2159,7 +2254,7 @@ function render(){
       case "users":body=renderUsers();break;
       case "tecnicas":body=renderTecnicas();break;
       case "dash":{const _c=DATA.clients.find(x=>x.id===(staff()?(view.cid||curClient||DATA.clients[0].id):session.clientId));body=(_c&&_c.plants&&_c.plants.length&&_c.id!=='elis')?renderOtuaView('dash'):renderDash();break;}
-      case "stats":{const _c=DATA.clients.find(x=>x.id===(staff()?(view.cid||curClient||DATA.clients[0].id):session.clientId));body=(_c&&_c.plants&&_c.plants.length&&_c.id!=='elis')?renderOtuaView('stats'):renderStats();break;}
+      case "stats":{ const _pw=findPlant(staff()?(view.cid||curClient||""):session.clientId,view.pid||(session&&session.plantId)||""); if(_pw&&_pw.fmt==="word"){ body=`<main><div class="crumbs"><b>Estadísticas</b></div><h1>Estadísticas</h1><div class="card pad" style="max-width:620px;border-left:4px solid #f2cf1f"><b>${_pw.name}</b><p style="color:var(--muted);font-size:13px;margin:6px 0 0;line-height:1.6">Las estadísticas todavía no están disponibles para esta planta: su informe no lleva grados de severidad, sino tres estados (sin anomalías, vigilancia y alerta). El estado de cada máquina y su evolución están en la ficha de la planta.</p></div></main>`; } else { const _c=DATA.clients.find(x=>x.id===(staff()?(view.cid||curClient||DATA.clients[0].id):session.clientId));body=(_c&&_c.plants&&_c.plants.length&&_c.id!=='elis')?renderOtuaView('stats'):renderStats(); } break;}
       default:body=renderPlants();
     }
   }catch(e){
