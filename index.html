@@ -992,7 +992,8 @@ function renderHeader(){
        <a onclick="go({name:'dash',cid:'${view.cid||curClient||''}',pid:'${view.pid||''}'})" class="${view.name==='dash'?'active':''}">Análisis</a>
        <a onclick="go({name:'stats',cid:'${view.cid||curClient||''}',pid:'${view.pid||''}'})" class="${view.name==='stats'?'active':''}">Estadísticas</a>
        <a onclick="go({name:'upload',cid:'${view.cid||curClient||''}',pid:'${view.pid||''}'})" class="${view.name==='upload'?'active':''}">Subir informe</a>
-       <a onclick="go({name:'users'})" class="${view.name==='users'?'active':''}">Clientes y accesos</a>`
+       <a onclick="go({name:'users'})" class="${view.name==='users'?'active':''}">Clientes y accesos</a>
+       <a onclick="go({name:'advance'})" class="${view.name==='advance'?'active':''}">Advance</a>`
     : `<a onclick="go({name:'plants'})" class="${view.name==='plants'?'active':''}">Mis plantas</a>
        <a onclick="go({name:'tecnicas'})" class="${view.name==='tecnicas'?'active':''}">Técnicas</a>
        <a onclick="go({name:'dash',cid:'${view.cid||curClient||''}',pid:'${view.pid||''}'})" class="${view.name==='dash'?'active':''}">Análisis</a>
@@ -1828,6 +1829,75 @@ function renderDest(inp){
     +'<div class="field" style="margin-top:12px"><label>Cliente</label><select id="destCli" style="'+inp+'" onchange="destPick()">'+cliOpts+'</select></div>'+body+'</div>';
 }
 
+
+/* ===================== ADVANCE (solo administradores): primer filtro calculado en Ingenor sobre las bases de medidas. No toca nada de lo que ve el cliente. */
+var ADV={lista:null,d:{},cid:null,open:{}};
+function advCall(body){ return fetch('/api/advance.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({t:session.dlToken},body||{}))}).then(function(r){return r.json();}); }
+function advRe(){ try{ if(view&&view.name==='advance') render(); }catch(e){} }
+function advLoadLista(){ if(ADV.lista) return; ADV.lista={}; advCall({a:'lista'}).then(function(j){ ADV.lista=(j&&j.ok)?{ok:true,c:j.clientes||{}}:{err:true}; advRe(); }).catch(function(){ ADV.lista={err:true}; advRe(); }); }
+function advLoad(cid){ if(ADV.d[cid]) return; ADV.d[cid]={}; advCall({a:'ver',c:cid}).then(function(j){ ADV.d[cid]=(j&&j.ok)?{ok:true,hay:!!j.hay,d:j.d,subido:j.subido}:{err:true}; advRe(); }).catch(function(){ ADV.d[cid]={err:true}; advRe(); }); }
+function advSel(cid){ ADV.cid=cid; ADV.open={}; render(); }
+function advTog(k){ ADV.open[k]=!ADV.open[k]; render(); }
+function advPick(){ var i=document.getElementById('advFile'); if(i) i.click(); }
+function advFile(inp){
+  var f=inp.files&&inp.files[0]; if(!f) return; var cid=ADV.cid;
+  var rd=new FileReader();
+  rd.onload=function(){ var d; try{ d=JSON.parse(rd.result); }catch(e){ toast('Ese archivo no es un resultado de Advance.'); return; }
+    advCall({a:'guardar',c:cid,d:d}).then(function(j){
+      if(j&&j.ok){ delete ADV.d[cid]; ADV.lista=null; toast('Resultado cargado: '+j.maquinas+' máquinas.'); render(); }
+      else toast(j&&j.e==='otrocliente'?('Ese resultado es de otro cliente ('+j.es+').'):j&&j.e==='formato'?'Ese archivo no es un resultado de Advance.':'No se ha podido guardar.');
+    }).catch(function(){ toast('No se ha podido conectar con el servidor.'); }); };
+  rd.readAsText(f);
+}
+function advTec(cid,nombre){ var c=DATA.clients.find(function(x){return x.id===cid;}); var o={};
+  ((c&&c.plants)||[]).forEach(function(p){ (p.areas||[]).forEach(function(a){ (a.machines||[]).forEach(function(m){ if(m.name===nombre){ (m.trend||m.evo||[]).forEach(function(t){ o[t.l||t.q]=t.g; }); o._ok=true; } }); }); });
+  return o; }
+function advN(x,d){ return (x==null||isNaN(x))?'—':Number(x).toFixed(d==null?2:d).replace('.',','); }
+function advPred(r){ if(!r||!r.gmax) return '—'; var t=Math.sqrt(r.x1*r.x1+r.x2*r.x2+r.resto*r.resto)||1; var a=r.x1/t,b=r.x2/t;
+  if(a>=0.85) return '1X (giro)'; if(b>=0.6) return '2X'; if(a>=0.6) return '1X y otras'; return 'Otras frecuencias'; }
+function renderAdvance(){
+  advLoadLista();
+  var cs=DATA.clients.slice().sort(function(a,b){return a.name.localeCompare(b.name);});
+  var L=ADV.lista&&ADV.lista.c||{};
+  if(!ADV.cid){ var act=cs.filter(function(c){return L[c.id];}); ADV.cid=(act[0]||cs[0]||{}).id; }
+  var cid=ADV.cid; var cl=DATA.clients.find(function(x){return x.id===cid;});
+  var sel='<select onchange="advSel(this.value)" style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px">'+cs.map(function(c){ return '<option value="'+c.id+'"'+(c.id===cid?' selected':'')+'>'+uEsc(c.name)+(L[c.id]?' · activo':'')+'</option>'; }).join('')+'</select>';
+  var head='<main><div class="crumbs"><b>Advance</b></div><h1>Advance <small style="font-size:13px;color:var(--muted);font-weight:500">· solo administradores</small></h1>'
+    +'<div class="card pad" style="margin-bottom:14px;border-left:4px solid var(--navy);font-size:13px;line-height:1.6;color:var(--muted)">Primer filtro calculado en Ingenor directamente sobre las medidas. Sirve para comparar con lo que informa el técnico y ver antes qué máquinas suben. <b>No cambia nada de lo que ve el cliente.</b></div>'
+    +'<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">'+sel+'<button class="btn ghost sm" onclick="advPick()">Cargar resultado de este cliente…</button><input type="file" id="advFile" accept=".json,application/json" style="display:none" onchange="advFile(this)"></div>';
+  if(!cid) return head+'</main>';
+  advLoad(cid); var A=ADV.d[cid];
+  if(!A||(!A.ok&&!A.err)) return head+'<div class="card pad">Cargando…</div></main>';
+  if(A.err) return head+'<div class="card pad">No se ha podido leer del servidor.</div></main>';
+  if(!A.hay) return head+'<div class="card pad" style="max-width:640px"><b>'+uEsc(cl?cl.name:cid)+' no tiene Advance activado.</b><p style="color:var(--muted);font-size:13px;line-height:1.6;margin:6px 0 0">Se activa al cargar el resultado que genera el programa de Ingenor para este cliente (archivo <i>'+uEsc(cid)+'.json</i> de la carpeta <i>resultados</i>).</p></div></main>';
+  var D=A.d, U=D.ultima_visita, th='style="text-align:left;padding:8px 10px;font-size:11.5px;color:var(--muted);font-weight:600;white-space:nowrap"', td='style="padding:8px 10px;border-top:1px solid var(--line);font-size:13px;vertical-align:top"', tdr='style="padding:8px 10px;border-top:1px solid var(--line);font-size:13px;text-align:right;white-space:nowrap;vertical-align:top"';
+  var filas=D.maquinas.map(function(m,i){
+    var V=m.visitas||[], u=V[V.length-1], a=V.length>1?V[V.length-2]:null, tec=advTec(cid,m.plataforma);
+    var medida=!!(u&&u.per===U), cam=(medida&&a&&a.res.gmax>0)?(u.res.gmax-a.res.gmax)/a.res.gmax*100:null;
+    var gt=medida?tec[u.per]:null, gta=a?tec[a.per]:null;
+    var at=!medida?3:(cam!=null&&cam>=25)?2:(u.sin_esp&&u.sin_esp.length)?1:0;
+    return {m:m,i:i,u:u,a:a,cam:cam,gt:gt,gta:gta,medida:medida,at:at,tec:tec};
+  }).sort(function(x,y){ return (y.at-x.at)||((y.u?y.u.res.gmax:0)-(x.u?x.u.res.gmax:0)); });
+  var nSube=filas.filter(function(f){return f.at===2;}).length, nNo=filas.filter(function(f){return f.at===3;}).length;
+  var tiles='<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">'
+    +[[D.maquinas.length,'máquinas en ruta','var(--navy)'],[D.maquinas.length-nNo,'medidas en '+uEsc(U||'—'),'var(--green)'],[nSube,'suben 25 % o más','#c0392b'],[nNo,'no medidas','#b7791f'],[(D.fuera_de_ruta||[]).length,'fuera de ruta','var(--muted)']].map(function(t){ return '<div class="card pad" style="text-align:center;flex:1;min-width:120px"><div style="font-size:24px;font-weight:800;color:'+t[2]+'">'+t[0]+'</div><small style="color:var(--muted)">'+t[1]+'</small></div>'; }).join('')+'</div>';
+  var rows=filas.map(function(f){
+    var m=f.m,u=f.u,k='m'+f.i, r=u?u.res:null;
+    var marca=f.at===3?'<span style="color:#b7791f;font-weight:700">No medida</span>':f.at===2?'<span style="color:#c0392b;font-weight:700">▲ Sube</span>':f.at===1?'<span style="color:#b7791f">Falta espectro</span>':'<span style="color:var(--muted)">Estable</span>';
+    var camT=f.cam==null?'—':'<span style="color:'+(f.cam>=25?'#c0392b':f.cam<=-25?'var(--green)':'inherit')+'">'+(f.cam>0?'+':'')+advN(f.cam,0)+' %</span>';
+    var gT=f.gt==null?'—':('<b>'+f.gt+'</b>'+(f.gta!=null&&f.gta!==f.gt?' <span style="color:var(--muted);font-size:11.5px">(antes '+f.gta+')</span>':''));
+    var out='<tr style="cursor:pointer" onclick="advTog(\''+k+'\')"><td '+td+'><b>'+uEsc(m.plataforma||m.isee)+'</b>'+(f.tec._ok?'':' <span style="color:#b7791f;font-size:11.5px">(no encontrada en la plataforma)</span>')+'<br><span style="color:var(--muted);font-size:11.5px">'+uEsc(m.isee)+'</span></td><td '+td+'>'+marca+'</td><td '+tdr+'>'+(r?'<b>'+advN(r.gmax)+'</b>':'—')+'</td><td '+tdr+'>'+camT+'</td><td '+td+'>'+(r?uEsc(r.donde):'—')+'</td><td '+tdr+'>'+(r&&r.rpm?r.rpm:'—')+'</td><td '+td+'>'+advPred(r)+'</td><td '+tdr+'>'+gT+'</td></tr>';
+    if(ADV.open[k]){
+      var hv=(m.visitas||[]).slice(-12).reverse().map(function(v){ var x=v.res, an=v.res_antes; return '<tr><td '+td+'>'+uEsc(v.per)+'<br><span style="color:var(--muted);font-size:11.5px">'+uEsc(v.fecha)+'</span></td><td '+tdr+'><b>'+advN(x.gmax)+'</b>'+(an&&Math.abs(an.gmax-x.gmax)>0.05?'<br><span style="color:var(--muted);font-size:11.5px">primera medida '+advN(an.gmax)+'</span>':'')+'</td><td '+td+'>'+uEsc(x.donde)+'</td><td '+tdr+'>'+(x.rpm||'—')+'</td><td '+tdr+'>'+advN(x.x1)+'</td><td '+tdr+'>'+advN(x.x2)+'</td><td '+tdr+'>'+advN(x.resto)+'</td><td '+tdr+'>'+advN(x.env)+'</td><td '+tdr+'>'+(f.tec[v.per]!=null?'<b>'+f.tec[v.per]+'</b>':'—')+'</td><td '+td+'>'+((v.sin_esp&&v.sin_esp.length)?'<span style="color:#b7791f">Sin espectro: '+uEsc(v.sin_esp.join(', '))+'</span>':'')+(v.repetidas?'<span style="color:var(--muted)">'+v.repetidas+' punto(s) medidos más de una vez</span>':'')+'</td></tr>'; }).join('');
+      out+='<tr><td colspan="8" style="padding:0 10px 14px 24px;background:#f7f9fb"><div style="font-size:12px;color:var(--muted);padding:10px 0 4px">Velocidad en iSee: '+(m.rpm_isee||'—')+' rpm'+(m.ficha&&m.ficha.por_confirmar?' · <span style="color:#b7791f">Por confirmar: '+uEsc(m.ficha.por_confirmar)+'</span>':'')+' · Base: '+uEsc(m.base)+'</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tr><th '+th+'>Visita</th><th '+th+'>Máx. mm/s</th><th '+th+'>Punto</th><th '+th+'>rpm</th><th '+th+'>1X</th><th '+th+'>2X</th><th '+th+'>Resto</th><th '+th+'>Envolvente</th><th '+th+'>Grado técnico</th><th '+th+'></th></tr>'+hv+'</table></div></td></tr>';
+    }
+    return out;
+  }).join('');
+  var fuera=(D.fuera_de_ruta||[]).length?('<div class="card pad" style="margin-top:14px"><b style="font-size:13.5px">Fuera de ruta</b><div style="color:var(--muted);font-size:12.5px;margin-top:6px;line-height:1.7">'+D.fuera_de_ruta.map(function(x){ return uEsc(x.nombre)+' <span style="font-size:11.5px">('+(x.estado==='nueva'?'<b style="color:#b7791f">nueva: decidir si entra en ruta</b>':uEsc(x.estado))+' · '+x.medidas+' medidas)</span>'; }).join(' · ')+'</div></div>'):'';
+  var avis=(D.avisos||[]).length?('<div class="card pad" style="margin-bottom:14px;border-left:4px solid #b7791f;font-size:13px">'+D.avisos.map(uEsc).join('<br>')+'</div>'):'';
+  var pie='<div style="color:var(--muted);font-size:12px;margin-top:12px;line-height:1.6">Calculado el '+uEsc(D.generado||'')+' en el equipo '+uEsc(D.equipo||'')+' · programa v'+uEsc(D.version||'')+' · bases: '+(D.bases||[]).map(function(b){return uEsc(b.ruta)+' (modificada '+uEsc(b.modificada)+')';}).join(', ')+'. Cuando un punto se mide varias veces en la visita cuenta la última medida. El grado propio de Advance llegará en la siguiente fase; de momento se compara con el grado del técnico.</div>';
+  return head+avis+tiles+'<div class="card" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><tr><th '+th+'>Máquina</th><th '+th+'>Atención</th><th '+th+' style="text-align:right">Máx. mm/s</th><th '+th+'>Cambio</th><th '+th+'>Punto</th><th '+th+'>rpm</th><th '+th+'>Predomina</th><th '+th+'>Grado técnico</th></tr>'+rows+'</table></div>'+fuera+pie+'</main>';
+}
 function renderUsers(){
   if(USERS_SRV===null){ loadUsers(); }
   const L=USERS_SRV||[];
@@ -2252,6 +2322,7 @@ function render(){
       case "machine":body=renderMachine();break;
       case "upload":body=renderUpload();break;
       case "users":body=renderUsers();break;
+      case "advance":if(!(session&&session.role==='admin')){ view={name:'plants'}; return render(); } body=renderAdvance();break;
       case "tecnicas":body=renderTecnicas();break;
       case "dash":{const _c=DATA.clients.find(x=>x.id===(staff()?(view.cid||curClient||DATA.clients[0].id):session.clientId));body=(_c&&_c.plants&&_c.plants.length&&_c.id!=='elis')?renderOtuaView('dash'):renderDash();break;}
       case "stats":{ const _pw=findPlant(staff()?(view.cid||curClient||""):session.clientId,view.pid||(session&&session.plantId)||""); if(_pw&&_pw.fmt==="word"){ body=`<main><div class="crumbs"><b>Estadísticas</b></div><h1>Estadísticas</h1><div class="card pad" style="max-width:620px;border-left:4px solid #f2cf1f"><b>${_pw.name}</b><p style="color:var(--muted);font-size:13px;margin:6px 0 0;line-height:1.6">Las estadísticas todavía no están disponibles para esta planta: su informe no lleva grados de severidad, sino tres estados (sin anomalías, vigilancia y alerta). El estado de cada máquina y su evolución están en la ficha de la planta.</p></div></main>`; } else { const _c=DATA.clients.find(x=>x.id===(staff()?(view.cid||curClient||DATA.clients[0].id):session.clientId));body=(_c&&_c.plants&&_c.plants.length&&_c.id!=='elis')?renderOtuaView('stats'):renderStats(); } break;}
