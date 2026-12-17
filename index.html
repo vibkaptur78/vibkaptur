@@ -310,7 +310,8 @@ function doUpload(cid){
   msg('Subiendo <b>'+f.name+'</b>…');
   var fd=new FormData(); fd.append('t',session.dlToken); fd.append('c',cid); fd.append('p',upPlantId()); fd.append('pdf',f);
   fetch('/api/subir.php',{method:'POST',body:fd}).then(function(r){return r.json();}).then(function(j){
-    if(j&&j.ok){ msg('✅ Informe subido y <b>retenido</b> ('+Math.round(j.bytes/1024)+' KB). Sube las fichas (si faltan), pulsa <b>Revisar informe</b> y luego publica.'); }
+    if(j&&j.ok&&j.partes){ msg('✅ PDF de <b>'+j.parte+'</b> recibido. Informe por áreas: recibidas <b>'+j.partes.join(', ')+'</b>'+((j.faltan&&j.faltan.length)?('. Faltan: <b>'+j.faltan.join(', ')+'</b> — súbelas una a una con este mismo botón.'):'. Están todas las áreas: el informe queda <b>retenido</b> como un único PDF ('+Math.round(j.bytes/1024)+' KB). Sube las fichas (si faltan), pulsa <b>Revisar informe</b> y luego publica.')); }
+    else if(j&&j.ok){ msg('✅ Informe subido y <b>retenido</b> ('+Math.round(j.bytes/1024)+' KB). Sube las fichas (si faltan), pulsa <b>Revisar informe</b> y luego publica.'); }
     else { msg('No se pudo subir ('+((j&&j.e)||'error')+'). Revisa que tengas permiso de subida y que sea un PDF.'); }
   }).catch(function(){ msg('Error de conexión al subir el PDF.'); });
 }
